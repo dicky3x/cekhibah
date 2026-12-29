@@ -23,8 +23,9 @@ module.exports = async (req, res) => {
   if (typeof image !== 'string' || !image.startsWith('data:image/jpeg;base64,') || image.length > 4_000_000)
     return res.status(400).json({ error: 'Gambar tidak valid' });
 
-  const call = (model, extra) => fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+  const call = (model, extra, signal) => fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST',
+    signal,
     headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'image/jpeg', data: image.split(',')[1] } }, { text: PROMPT }] }],
@@ -32,12 +33,13 @@ module.exports = async (req, res) => {
     }),
   });
   try {
-    // model utama dulu; bila kuota habis, sibuk, atau model tidak tersedia, pakai model cadangan
-    const models = [...new Set([process.env.GEMINI_MODEL || 'gemini-3.8-flash', 'gemini-3.5-flash-lite'])];
+    // Flash-Lite paling cepat untuk menyalin teks; bila kuota habis, sibuk, atau tidak tersedia, pakai model cadangan
+    const models = [...new Set([process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite', 'gemini-3.8-flash'])];
+    const batas = AbortSignal.timeout(28000);
     let r, j;
     for (const model of models) {
-      r = await call(model, { thinkingConfig: { thinkingLevel: 'low' } });
-      if (r.status === 400) r = await call(model, {}); // model yang tidak mengenal thinkingLevel
+      r = await call(model, { thinkingConfig: { thinkingLevel: /lite/.test(model) ? 'minimal' : 'low' } }, batas);
+      if (r.status === 400) r = await call(model, {}, batas); // model yang tidak mengenal thinkingLevel
       j = await r.json().catch(() => ({}));
       if (r.ok || ![404, 429, 500, 503].includes(r.status)) break;
     }
@@ -49,6 +51,6 @@ module.exports = async (req, res) => {
     if (!teks || (c.finishReason && c.finishReason !== 'STOP')) return res.status(502).json({ error: 'jawaban Gemini tidak lengkap' });
     return res.status(200).json({ teks: teks === '[KOSONG]' ? '' : teks });
   } catch (e) {
-    return res.status(500).json({ error: e.message });
+    return res.status(e.name === 'TimeoutError' ? 504 : 500).json({ error: e.name === 'TimeoutError' ? 'Gemini terlalu lama menjawab' : e.message });
   }
 };
