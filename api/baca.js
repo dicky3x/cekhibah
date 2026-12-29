@@ -32,25 +32,36 @@ module.exports = async (req, res) => {
       generationConfig: { maxOutputTokens: 16384, ...extra },
     }),
   });
-  try {
-    // Flash-Lite paling cepat untuk menyalin teks; bila kuota habis, sibuk, atau tidak tersedia, pakai model cadangan
-    const models = [...new Set([process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite', 'gemini-3.8-flash'])];
-    const batas = AbortSignal.timeout(28000);
-    let r, j;
-    for (const model of models) {
-      r = await call(model, { thinkingConfig: { thinkingLevel: /lite/.test(model) ? 'minimal' : 'low' } }, batas);
-      if (r.status === 400) r = await call(model, {}, batas); // model yang tidak mengenal thinkingLevel
-      j = await r.json().catch(() => ({}));
-      if (r.ok || ![404, 429, 500, 503].includes(r.status)) break;
+  // Flash-Lite paling cepat. Bila sibuk, kuota habis, atau jawabannya tidak lengkap, coba model berikutnya, lalu ulang sekali lagi
+  const utama = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite', semua = [...new Set([utama, 'gemini-3.6-flash', 'gemini-3.8-flash'])];
+  const akhir = Date.now() + 32000, kuota = new Set(), hilang = new Set();
+  let sebab = '', galat = '';
+  for (let putaran = 0; putaran < 2; putaran++) {
+    if (putaran) await new Promise(ok => setTimeout(ok, 1500 + Math.random() * 1000));
+    for (const model of semua) {
+      const sisa = akhir - Date.now();
+      if (kuota.has(model) || hilang.has(model) || sisa < 3000) continue;
+      try {
+        const signal = AbortSignal.timeout(Math.min(sisa, 15000));
+        // 3.8 Flash paling rendah "low"; model lain mengenal "minimal"
+        let r = await call(model, { thinkingConfig: { thinkingLevel: /3\.8|pro/.test(model) ? 'low' : 'minimal' } }, signal);
+        if (r.status === 400) r = await call(model, {}, signal);
+        const j = await r.json().catch(() => ({}));
+        if (r.ok) {
+          const c = (j.candidates && j.candidates[0]) || {};
+          const teks = ((c.content && c.content.parts) || []).filter(p => !p.thought).map(p => p.text || '').join('').replace(/^\s*```\w*\n?|\n?```\s*$/g, '').trim();
+          // jawaban terpotong bisa menghilangkan butir penting, jadi dianggap gagal
+          if (teks && (!c.finishReason || c.finishReason === 'STOP')) return res.status(200).json({ teks: teks === '[KOSONG]' ? '' : teks });
+          sebab = 'jawaban'; galat = c.finishReason || (j.promptFeedback && j.promptFeedback.blockReason) || 'kosong';
+        } else if (r.status === 429) { kuota.add(model); sebab = 'kuota'; }
+        else if (r.status === 404) hilang.add(model);
+        else if (r.status >= 500) sebab = 'ramai';
+        else return res.status(502).json({ error: (j.error && j.error.message) || 'Gemini menolak permintaan', jeda: 60 }); // mis. API key salah
+        console.warn('Gemini', model, r.status, sebab, galat);
+      } catch (e) { sebab = e.name === 'TimeoutError' ? 'ramai' : 'jaringan'; console.warn('Gemini', model, e.message); }
     }
-    if (r.status === 429) return res.status(429).json({ error: 'kuota Gemini habis' });
-    if (!r.ok) return res.status(502).json({ error: (j.error && j.error.message) || 'Gagal memanggil Gemini' });
-    const c = (j.candidates && j.candidates[0]) || {};
-    const teks = ((c.content && c.content.parts) || []).filter(p => !p.thought).map(p => p.text || '').join('').replace(/^\s*```\w*\n?|\n?```\s*$/g, '').trim();
-    // jawaban terpotong bisa menghilangkan butir penting, jadi dianggap gagal
-    if (!teks || (c.finishReason && c.finishReason !== 'STOP')) return res.status(502).json({ error: 'jawaban Gemini tidak lengkap' });
-    return res.status(200).json({ teks: teks === '[KOSONG]' ? '' : teks });
-  } catch (e) {
-    return res.status(e.name === 'TimeoutError' ? 504 : 500).json({ error: e.name === 'TimeoutError' ? 'Gemini terlalu lama menjawab' : e.message });
   }
+  // jeda = berapa detik situs berhenti mencoba AI; jawaban yang gagal hanya menyangkut halaman itu, jadi tanpa jeda
+  const [kode, pesan, jeda] = { kuota: [429, 'kuota Gemini habis', 60], ramai: [503, 'server Gemini sedang ramai', 20], jawaban: [502, `Gemini gagal menyalin halaman ini: ${galat}`, 0] }[sebab] || [502, 'Gemini tidak bisa dihubungi', 20];
+  return res.status(kode).json({ error: pesan, jeda });
 };

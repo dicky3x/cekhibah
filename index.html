@@ -181,21 +181,33 @@ function antrean(maks) {
   return f => new Promise((ok, no) => { tunggu.push([f, ok, no]); lanjut(); });
 }
 const lewatAI = antrean(6), lewatBrowser = antrean(1);
-let aiIstirahat = 0, aiSebab = ''; // setelah gagal, AI tidak dicoba lagi selama satu menit supaya tidak membuang waktu
+let aiIstirahat = 0, aiSebab = ''; // saat kuota habis atau server ramai, AI tidak dicoba dulu sebentar supaya tidak membuang waktu
 
 // Gemini lewat /api/baca: mengembalikan teks satu halaman, atau melempar galat bila tidak tersedia
 async function bacaAI(page) {
   const lebar = page.getViewport({ scale: 1 }).width, viewport = page.getViewport({ scale: 1700 / lebar }), cv = document.createElement('canvas');
   cv.width = viewport.width; cv.height = viewport.height;
   await page.render({ canvasContext: cv.getContext('2d'), viewport }).promise;
-  const batal = new AbortController(), jam = setTimeout(() => batal.abort(), 32000);
+  const batal = new AbortController(), jam = setTimeout(() => batal.abort(), 40000);
   try {
     const r = await fetch('/api/baca', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: cv.toDataURL('image/jpeg', 0.82) }), signal: batal.signal });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok || typeof j.teks !== 'string') throw new Error(j.error || 'HTTP ' + r.status);
+    if (!r.ok || typeof j.teks !== 'string') throw Object.assign(new Error(j.error || 'HTTP ' + r.status), { jeda: j.jeda });
     return j.teks;
-  } catch (e) { throw e.name === 'AbortError' ? new Error('terlalu lama menjawab') : e; }
+  } catch (e) { throw e.name === 'AbortError' ? Object.assign(new Error('Gemini terlalu lama menjawab'), { jeda: 20 }) : e; }
   finally { clearTimeout(jam); }
+}
+// lembar kosong (mis. halaman balik yang ikut terpindai) tidak perlu dibaca
+async function halamanKosong(page) {
+  const viewport = page.getViewport({ scale: 0.6 }), cv = document.createElement('canvas');
+  cv.width = viewport.width; cv.height = viewport.height;
+  const c = cv.getContext('2d', { willReadFrequently: true });
+  await page.render({ canvasContext: c, viewport }).promise;
+  // tepi 4% diabaikan karena sering berisi bayangan mesin pemindai
+  const x = Math.round(cv.width * 0.04), y = Math.round(cv.height * 0.04), d = c.getImageData(x, y, cv.width - 2 * x, cv.height - 2 * y).data;
+  let gelap = 0;
+  for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] < 480) gelap++;
+  return gelap < d.length / 4 * 0.0002;
 }
 async function bacaBrowser(page, kemajuan) {
   const viewport = page.getViewport({ scale: 3 }), cv = document.createElement('canvas');
@@ -214,7 +226,7 @@ async function bacaPdf(file, kabar, pakaiAI) {
   for (let n = 1; n <= jml; n++) {
     kabar(`Membuka halaman ${n} dari ${jml}`, 0);
     const page = await pdf.getPage(n), asli = susunTeks((await page.getTextContent()).items);
-    if (await halamanScan(page) || pjg(asli) < 40) scan.push({ n, page, asli }); else hasil[n] = asli;
+    if (await halamanScan(page) || pjg(asli) < 40) { if (await halamanKosong(page)) hasil[n] = ''; else scan.push({ n, page, asli }); } else hasil[n] = asli;
   }
   let selesai = 0;
   const maju = (p = 0) => kabar(`Membaca halaman ${Math.min(selesai + 1, scan.length)} dari ${scan.length}`, (selesai + p) / scan.length), sisa = [];
@@ -224,7 +236,7 @@ async function bacaPdf(file, kabar, pakaiAI) {
     await Promise.all(scan.map(h => lewatAI(async () => {
       if (Date.now() < aiIstirahat) { info.galat = info.galat || aiSebab; sisa.push(h); return; }
       try { hasil[h.n] = await bacaAI(h.page); info.ai++; selesai++; maju(); }
-      catch (e) { info.galat = info.galat || e.message; aiSebab = e.message; aiIstirahat = Date.now() + 60000; sisa.push(h); }
+      catch (e) { info.galat = info.galat || e.message; if (e.jeda !== 0) { aiSebab = e.message; aiIstirahat = Date.now() + (e.jeda || 60) * 1000; } sisa.push(h); }
     })));
   } else sisa.push(...scan);
   for (const h of sisa.sort((a, b) => a.n - b.n)) {
@@ -269,7 +281,7 @@ function unggah(k, file) {
   (async () => {
     try {
       const { teks, info } = await bacaPdf(file, (kabar, p) => { if (dok[k] === d) { d.kabar = kabar; d.maju = p; gambarSlot(k); } }, d.ai);
-      d.cara = info.galat ? `Dibaca di browser${info.ai ? ' sebagian' : ''} karena AI Google tidak tersedia (${info.galat}).` : info.ai ? 'Dibaca dengan AI Google.' : info.browser ? 'Dibaca di browser.' : 'Teks asli PDF, tidak dikirim ke Google.';
+      d.cara = info.galat ? info.ai ? `Dibaca dengan AI Google, ${info.browser} halaman dibaca di browser (${info.galat}).` : `Dibaca di browser karena AI Google tidak tersedia (${info.galat}).` : info.ai ? 'Dibaca dengan AI Google.' : info.browser ? 'Dibaca di browser.' : 'Teks asli PDF, tidak dikirim ke Google.';
       d.cara += ` ${Math.max(1, Math.round((Date.now() - mulai) / 1000))} detik.`;
       if (teks.replace(/\s+/g, '').length < 40) d.salah = `Tulisan di ${file.name} tidak terbaca. Scan ulang dengan lebih jelas, lalu unggah lagi.`; else d.teks = teks;
       delete d.kabar;
