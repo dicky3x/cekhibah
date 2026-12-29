@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cek Dokumen Hibah</title>
+<meta name="description" content="Alat bantu satker memeriksa kelengkapan dan kesesuaian dokumen hibah langsung sebelum diajukan ke Kanwil DJPb Provinsi Riau.">
+<meta name="color-scheme" content="light dark">
+<script>
+  // pasang tema sebelum halaman tampil supaya tidak berkedip
+  (function () { var t; try { t = localStorage.getItem('tema'); } catch (e) {}
+    document.documentElement.dataset.tema = t || (matchMedia('(prefers-color-scheme: dark)').matches ? 'gelap' : 'terang'); })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--latar:#e9ecf3;--kertas:#fff;--tinta:#1b2140;--redup:#555d7a;--garis:#cdd3e1;--stempel:#4338a8;--stempel-lembut:#eceafb;--atas-stempel:#fff;
+  --salah:#a81e2b;--salah-lembut:#fbe9ea;--cek:#7d4e00;--cek-lembut:#fcf0d6;--sesuai:#1c6844;color-scheme:light}
+[data-tema=gelap]{--latar:#12162a;--kertas:#1b2140;--tinta:#e8eaf5;--redup:#a6adca;--garis:#363e64;--stempel:#aaa2ff;--stempel-lembut:#2a2d5c;--atas-stempel:#151938;
+  --salah:#ff9b9f;--salah-lembut:#44213a;--cek:#f3c25e;--cek-lembut:#3b3237;--sesuai:#7fd6a8;color-scheme:dark}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--latar);color:var(--tinta);font:16px/1.5 "Atkinson Hyperlegible",Verdana,sans-serif}
+h1,h2,h3,p,ul{margin:0}ul{padding:0;list-style:none}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--stempel);outline-offset:2px}
+.lebar{max-width:1180px;margin:0 auto;padding:0 20px}
+header .lebar{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding-top:28px;padding-bottom:22px}
+h1{font-size:30px;line-height:1.15;letter-spacing:-.01em}
+header p{color:var(--redup);margin-top:6px;max-width:62ch}
+.tombol{background:var(--kertas);border:1px solid var(--garis);border-radius:4px;padding:8px 14px;cursor:pointer;white-space:nowrap}
+.tombol:hover{border-color:var(--stempel);color:var(--stempel)}
+#tema{display:flex;align-items:center;gap:10px}
+.saklar{width:36px;height:20px;border-radius:10px;background:var(--garis);position:relative;flex:none}
+.saklar::after{content:"";position:absolute;width:14px;height:14px;border-radius:50%;background:var(--tinta);top:3px;left:3px;transition:transform .15s}
+[aria-checked=true] .saklar{background:var(--stempel)}[aria-checked=true] .saklar::after{transform:translateX(16px);background:var(--atas-stempel)}
+main{display:grid;grid-template-columns:340px minmax(0,1fr);gap:28px;align-items:start;padding-bottom:48px!important}
+aside{position:sticky;top:20px}
+h2{font-size:19px;line-height:1.3}
+.bentuk{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0}
+.bentuk select,.tgl select,.tgl input{background:var(--kertas);border:1px solid var(--garis);border-radius:4px;padding:6px 8px}
+.slot{background:var(--kertas);border:1px solid var(--garis);border-left:6px solid var(--garis);margin-bottom:8px;display:flex;align-items:center}
+.slot.isi{border-left-color:var(--stempel)}.slot.gagal{border-left-color:var(--salah)}.slot.seret{background:var(--stempel-lembut);border-color:var(--stempel)}
+.slot label{flex:1;min-width:0;padding:11px 14px;cursor:pointer}
+.slot b{display:block}.slot span{display:block;font-size:14px;color:var(--redup);overflow-wrap:anywhere}
+.slot.isi label:hover b,.slot label:hover b{color:var(--stempel);text-decoration:underline}
+.slot:focus-within{outline:3px solid var(--stempel);outline-offset:2px}
+.slot input{position:absolute;opacity:0;width:1px;height:1px}
+.slot button{border:0;background:none;padding:10px 14px;cursor:pointer;color:var(--redup);font-size:14px}.slot button:hover{color:var(--salah)}
+progress{width:100%;height:5px;margin-top:6px;accent-color:var(--stempel);display:block}
+.catatan{font-size:14px;color:var(--redup);margin-top:14px}
+label[for=ai]{cursor:pointer;font-weight:700}.ai{display:flex;gap:10px;align-items:center;margin-top:16px}.ai input{width:18px;height:18px;accent-color:var(--stempel);flex:none}.ai+.catatan{margin-top:4px}
+#ulang{margin-top:14px;width:100%}
+#lembar{background:var(--kertas);border:1px solid var(--garis);min-height:420px}
+#putusan{padding:28px 32px 26px;border-bottom:3px double var(--garis)}
+#putusan h2{font-size:34px;line-height:1.12;letter-spacing:-.015em;color:var(--stempel)}
+#putusan p{margin-top:8px;max-width:64ch}
+#putusan.fail h2{color:var(--salah)}#putusan.warn h2{color:var(--cek)}#putusan.ok h2{color:var(--sesuai)}
+section{padding:24px 32px;border-bottom:1px solid var(--garis)}section:last-child{border:0}
+#temuan li{padding:12px 16px;margin-top:10px;border-left:6px solid}
+#temuan .fail{background:var(--salah-lembut);border-color:var(--salah)}#temuan .warn{background:var(--cek-lembut);border-color:var(--cek)}
+#temuan b span{font-weight:400}
+#temuan .saran{margin-top:4px;font-weight:700}
+.gulir{overflow-x:auto;margin-top:12px}
+table{border-collapse:collapse;width:100%;min-width:520px}th,td{border:1px solid var(--garis);padding:9px 12px;text-align:left;vertical-align:top}
+thead th{background:var(--stempel-lembut)}tbody th{width:150px;font-weight:400;color:var(--redup)}td small{display:block;color:var(--redup);font-size:14px}
+.tgl{display:flex;flex-wrap:wrap;gap:6px}
+details{border-top:1px solid var(--garis)}details:last-of-type{border-bottom:1px solid var(--garis)}
+summary{cursor:pointer;padding:12px 4px;display:flex;justify-content:space-between;gap:12px;font-weight:700}
+summary::-webkit-details-marker{display:none}summary::before{content:"+";width:14px;flex:none;color:var(--stempel)}details[open]>summary::before{content:"–"}
+summary span:first-of-type{flex:1}summary .jml{font-weight:400;color:var(--redup)}
+.butir{display:grid;grid-template-columns:104px minmax(0,1fr);gap:12px;padding:10px 4px 10px 30px;border-top:1px dotted var(--garis)}
+.butir em{font-style:normal;font-weight:700}.butir.ok em{color:var(--sesuai)}.butir.fail em{color:var(--salah)}.butir.warn em{color:var(--cek)}.butir.na em{color:var(--redup);font-weight:400}
+.butir small{display:block;color:var(--redup);font-size:14px;overflow-wrap:anywhere}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 inherit;font-family:inherit;color:var(--redup);max-height:320px;overflow:auto;margin:0;padding:4px 4px 14px 30px}
+.jeda{margin-top:12px}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}aside{position:static}}
+@media(max-width:560px){table{min-width:0}tbody th{width:84px}th,td{padding:8px;overflow-wrap:anywhere}.lebar{padding-left:14px;padding-right:14px}h1{font-size:25px}#putusan,section{padding-left:18px;padding-right:18px}#putusan h2{font-size:27px}.butir{grid-template-columns:1fr;gap:2px;padding-left:18px}header .lebar{flex-direction:column}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header><div class="lebar">
+  <div><h1>Cek Dokumen Hibah</h1>
+  <p>Periksa dokumen permohonan nomor register hibah langsung sebelum diajukan ke Kanwil DJPb Provinsi Riau.</p></div>
+  <button id="tema" class="tombol" type="button" role="switch" aria-checked="false"><span class="saklar" aria-hidden="true"></span>Mode gelap</button>
+</div></header>
+
+<main class="lebar">
+  <aside>
+    <h2>Dokumen yang akan diajukan</h2>
+    <div class="bentuk"><label for="bentuk">Bentuk hibah</label>
+      <select id="bentuk"><option>Barang</option><option>Uang</option></select></div>
+    <div id="slot"></div>
+    <div class="ai"><input type="checkbox" id="ai" checked aria-describedby="ket-ai"><label for="ai">Baca dengan AI Google</label></div>
+    <p class="catatan" id="ket-ai">Halaman hasil scan dikirim ke Google Gemini untuk dibaca. Kalau isi dokumen tidak boleh dikirim ke luar, hilangkan centang sebelum mengunggah. Dokumen lalu dibaca di browser ini saja, tetapi tulisan tangan lebih sering salah baca.</p>
+    <button id="ulang" class="tombol" type="button" hidden>Mulai dari awal</button>
+  </aside>
+  <div id="lembar">
+    <div id="putusan" role="status"></div>
+    <div id="hasil"></div>
+  </div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script src="/analisis.js?v=2"></script>
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+
+// ---------------------------------------------------------------- tema
+function pasangTema(t, simpan) {
+  document.documentElement.dataset.tema = t;
+  $('tema').setAttribute('aria-checked', t === 'gelap');
+  if (simpan) try { localStorage.setItem('tema', t); } catch (e) {}
+}
+pasangTema(document.documentElement.dataset.tema);
+$('tema').onclick = () => pasangTema(document.documentElement.dataset.tema === 'gelap' ? 'terang' : 'gelap', true);
+
+// ---------------------------------------------------------------- membaca PDF
+// Bersihkan gambar scan sebelum OCR. Garis tabel (deretan piksel gelap yang jauh lebih panjang dari huruf) dihapus karena membuat OCR salah baca isi tabel
+function bersihkanScan(canvas, dpi) {
+  const c = canvas.getContext('2d'), w = canvas.width, h = canvas.height, im = c.getImageData(0, 0, w, h), d = im.data;
+  // Hapus tinta berwarna (stempel, tanda tangan, meterai, logo) yang menimpa teks hitam
+  for (let i = 0; i < d.length; i += 4) {
+    const maks = Math.max(d[i], d[i + 1], d[i + 2]), min = Math.min(d[i], d[i + 1], d[i + 2]);
+    if (maks > 95 && maks - min > 28) d[i] = d[i + 1] = d[i + 2] = 255;
+  }
+  const gelap = new Uint8Array(w * h), hapus = [];
+  for (let i = 0; i < w * h; i++) gelap[i] = d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2] < 480 ? 1 : 0;
+  const pindai = (luar, dalam, idx, min) => {
+    for (let a = 0; a < luar; a++) for (let b = 0, mulai = -1; b <= dalam; b++) {
+      if (b < dalam && gelap[idx(a, b)]) { if (mulai < 0) mulai = b; continue; }
+      if (mulai >= 0 && b - mulai >= min) for (let k = mulai; k < b; k++) for (const t of [-1, 0, 1]) if (a + t >= 0 && a + t < luar) hapus.push(idx(a + t, k));
+      mulai = -1;
+    }
+  };
+  pindai(h, w, (y, x) => y * w + x, dpi * 0.4);
+  pindai(w, h, (x, y) => y * w + x, dpi * 0.25);
+  for (const i of hapus) d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = 255;
+  c.putImageData(im, 0, 0);
+}
+// Susun potongan teks menurut posisinya di halaman (atas ke bawah, kiri ke kanan), bukan urutan penyimpanannya di file
+function susunTeks(items) {
+  const baris = [];
+  items.filter(i => i.str.trim()).map(i => ({ s: i.str, x: i.transform[4], y: i.transform[5] })).sort((a, b) => b.y - a.y).forEach(i => {
+    const l = baris[baris.length - 1];
+    if (l && l.y - i.y <= 5) l.isi.push(i); else baris.push({ y: i.y, isi: [i] });
+  });
+  return baris.map(l => l.isi.sort((a, b) => a.x - b.x).map(i => i.s).join(' ')).join('\n');
+}
+// true bila ada satu gambar yang menutupi sebagian besar halaman
+async function halamanScan(page) {
+  const { fnArray, argsArray } = await page.getOperatorList(), O = pdfjsLib.OPS, [x0, y0, x1, y1] = page.view, tumpuk = [];
+  let m = [1, 0, 0, 1, 0, 0];
+  const kali = (p, q) => [p[0] * q[0] + p[2] * q[1], p[1] * q[0] + p[3] * q[1], p[0] * q[2] + p[2] * q[3], p[1] * q[2] + p[3] * q[3], p[0] * q[4] + p[2] * q[5] + p[4], p[1] * q[4] + p[3] * q[5] + p[5]];
+  for (let i = 0; i < fnArray.length; i++) {
+    const f = fnArray[i], g = argsArray[i];
+    if (f === O.save) tumpuk.push(m);
+    else if (f === O.restore) m = tumpuk.pop() || m;
+    else if (f === O.transform) m = kali(m, g);
+    else if (f === O.paintFormXObjectBegin) { tumpuk.push(m); if (g && g[0]) m = kali(m, g[0]); }
+    else if (f === O.paintFormXObjectEnd) m = tumpuk.pop() || m;
+    else if ([O.paintImageXObject, O.paintInlineImageXObject, O.paintImageMaskXObject].includes(f) && Math.abs(m[0] * m[3] - m[1] * m[2]) >= 0.7 * (x1 - x0) * (y1 - y0)) return true;
+  }
+  return false;
+}
+
+let pekerja = null, lapor = () => {};
+function ocr() {
+  const buat = b => Tesseract.createWorker(b, 1, { logger: m => { if (m.status === 'recognizing text') lapor(m.progress); } });
+  if (!pekerja) pekerja = buat('ind').catch(() => buat('eng')).catch(e => { pekerja = null; throw e; });
+  return pekerja;
+}
+// Gemini lewat /api/baca: mengembalikan teks satu halaman, atau melempar galat bila tidak tersedia
+async function bacaAI(page) {
+  const lebar = page.getViewport({ scale: 1 }).width, viewport = page.getViewport({ scale: 1700 / lebar }), cv = document.createElement('canvas');
+  cv.width = viewport.width; cv.height = viewport.height;
+  await page.render({ canvasContext: cv.getContext('2d'), viewport }).promise;
+  const batal = new AbortController(), jam = setTimeout(() => batal.abort(), 65000);
+  try {
+    const r = await fetch('/api/baca', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: cv.toDataURL('image/jpeg', 0.82) }), signal: batal.signal });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || typeof j.teks !== 'string') throw new Error(j.error || 'HTTP ' + r.status);
+    return j.teks;
+  } catch (e) { throw e.name === 'AbortError' ? new Error('terlalu lama menjawab') : e; }
+  finally { clearTimeout(jam); }
+}
+async function bacaBrowser(page, kemajuan) {
+  const viewport = page.getViewport({ scale: 3 }), cv = document.createElement('canvas');
+  cv.width = viewport.width; cv.height = viewport.height;
+  await page.render({ canvasContext: cv.getContext('2d'), viewport }).promise;
+  bersihkanScan(cv, 216);
+  const w = await ocr();
+  lapor = kemajuan;
+  return (await w.recognize(cv)).data.text;
+}
+// halaman scan selalu dibaca dari gambarnya: teks bawaan mesin pemindai sering kacau.
+// Halaman yang teksnya asli (bukan scan) dibaca langsung dan tidak dikirim ke mana pun
+async function bacaPdf(file, kabar, pakaiAI) {
+  const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise, jml = pdf.numPages;
+  const pjg = s => s.replace(/\s+/g, '').length, hasil = [], scan = [], info = { ai: 0, browser: 0, galat: '' };
+  for (let n = 1; n <= jml; n++) {
+    kabar(`Membuka halaman ${n} dari ${jml}`, 0);
+    const page = await pdf.getPage(n), asli = susunTeks((await page.getTextContent()).items);
+    if (await halamanScan(page) || pjg(asli) < 40) scan.push({ n, page, asli }); else hasil[n] = asli;
+  }
+  let selesai = 0;
+  const maju = (p = 0) => kabar(`Membaca halaman ${Math.min(selesai + 1, scan.length)} dari ${scan.length}`, (selesai + p) / scan.length), sisa = [];
+  if (pakaiAI && scan.length) {
+    const giliran = scan.slice(); maju();
+    // tiga halaman sekaligus; begitu satu gagal, sisanya dibaca di browser
+    await Promise.all([0, 1, 2].map(async () => {
+      while (giliran.length) {
+        const h = giliran.shift();
+        if (info.galat) { sisa.push(h); continue; }
+        try { hasil[h.n] = await bacaAI(h.page); info.ai++; selesai++; maju(); } catch (e) { info.galat = info.galat || e.message; sisa.push(h); }
+      }
+    }));
+  } else sisa.push(...scan);
+  for (const h of sisa.sort((a, b) => a.n - b.n)) {
+    maju();
+    const teks = await bacaBrowser(h.page, maju);
+    hasil[h.n] = pjg(teks) < pjg(h.asli) * 0.5 ? h.asli : teks;
+    info.browser++; selesai++;
+  }
+  return { teks: hasil.slice(1).join('\n\n').trim(), info };
+}
+
+// ---------------------------------------------------------------- dokumen
+const DOK = { pengantar: ['Surat pengantar', 'Permohonan nomor register ke Kanwil'], nphd: ['NPHD', 'Naskah perjanjian hibah'], bast: ['BAST', 'Berita acara serah terima barang'], ringkasan: ['Ringkasan hibah', 'Memuat kode satker dan nilai hibah'] };
+let dok = {}, koreksi = {}, bentukManual = false, antre = Promise.resolve();
+
+$('slot').innerHTML = Object.entries(DOK).map(([k, [nm, ket]]) => `<div class="slot" id="s-${k}"><label for="f-${k}"><b>${nm}</b><span id="k-${k}">${ket}</span><progress id="p-${k}" max="1" value="0" hidden aria-label="Membaca ${nm}"></progress></label><input type="file" id="f-${k}" accept="application/pdf,.pdf"><button type="button" id="h-${k}" hidden aria-label="Hapus ${nm}">Hapus</button></div>`).join('');
+for (const k in DOK) {
+  const s = $('s-' + k);
+  $('f-' + k).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) unggah(k, f); };
+  $('h-' + k).onclick = () => { delete dok[k]; delete koreksi[k]; gambarSlot(k); tampil(); $('f-' + k).focus(); };
+  s.ondragover = e => { e.preventDefault(); s.classList.add('seret'); };
+  s.ondragleave = () => s.classList.remove('seret');
+  s.ondrop = e => { e.preventDefault(); s.classList.remove('seret'); const f = e.dataTransfer.files[0]; if (f) unggah(k, f); };
+}
+// berkas yang jatuh di luar kotak jangan sampai membuka PDF dan menghapus pekerjaan
+addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => e.preventDefault());
+
+function gambarSlot(k) {
+  const d = dok[k], s = $('s-' + k);
+  s.className = 'slot' + (d ? d.salah ? ' gagal' : d.teks !== undefined ? ' isi' : '' : '');
+  $('k-' + k).textContent = d ? d.salah || d.kabar || `${d.nama}. ${d.cara}` : DOK[k][1];
+  $('p-' + k).hidden = !d || !!d.salah || d.teks !== undefined;
+  $('p-' + k).value = d && d.maju || 0;
+  $('h-' + k).hidden = !d;
+}
+function unggah(k, file) {
+  const d = dok[k] = { nama: file.name, ai: $('ai').checked, kabar: `Menunggu giliran: ${file.name}` };
+  delete koreksi[k];
+  if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') { d.salah = `${file.name} bukan PDF. Pilih berkas PDF.`; gambarSlot(k); tampil(); return; }
+  gambarSlot(k); tampil();
+  // satu per satu supaya komputer tidak berat
+  antre = antre.then(async () => {
+    if (dok[k] !== d) return;
+    try {
+      const { teks, info } = await bacaPdf(file, (kabar, p) => { if (dok[k] === d) { d.kabar = kabar; d.maju = p; gambarSlot(k); } }, d.ai);
+      d.cara = info.galat ? `Dibaca di browser${info.ai ? ' sebagian' : ''} karena AI Google tidak tersedia (${info.galat}).` : info.ai ? 'Dibaca dengan AI Google.' : info.browser ? 'Dibaca di browser.' : 'Teks asli PDF, tidak dikirim ke Google.';
+      if (teks.replace(/\s+/g, '').length < 40) d.salah = `Tulisan di ${file.name} tidak terbaca. Scan ulang dengan lebih jelas, lalu unggah lagi.`; else d.teks = teks;
+      delete d.kabar;
+    } catch (e) {
+      console.error(e);
+      d.salah = e.name === 'PasswordException' ? `${file.name} dikunci kata sandi. Unggah versi tanpa kata sandi.` : `${file.name} gagal dibaca. Periksa koneksi internet, lalu unggah lagi.`;
+    }
+    if (dok[k] !== d) return;
+    if (!bentukManual && d.teks) { const b = k === 'nphd' ? Analisis.bentukHibah(d.teks) : k === 'pengantar' && !(dok.nphd && dok.nphd.teks) ? Analisis.bacaPengantar(d.teks).bentuk : ''; if (b) $('bentuk').value = b; }
+    gambarSlot(k); tampil();
+  });
+}
+$('bentuk').onchange = () => { bentukManual = true; tampil(); };
+$('ulang').onclick = () => { dok = {}; koreksi = {}; bentukManual = false; $('bentuk').value = 'Barang'; for (const k in DOK) gambarSlot(k); tampil(); scrollTo(0, 0); };
+
+// ---------------------------------------------------------------- hasil
+const STATUS = { ok: 'Sesuai', fail: 'Tidak sesuai', warn: 'Perlu dicek', na: 'Tidak berlaku' };
+const SARAN = [
+  [/^Hari dan tanggal pada/, 'Betulkan nama hari atau tanggalnya di dokumen.'],
+  [/^Tanggal BAST tidak lebih cepat/, 'BAST harus bertanggal sama dengan atau sesudah NPHD.'],
+  [/^Tujuan penyerahan/, 'Tambahkan tujuan penyerahan barang di BAST.'],
+  [/^Peruntukan hibah/, 'Tambahkan peruntukan hibah di NPHD.'],
+  [/^Rincian harga/, 'Cantumkan harga setiap barang di BAST.'],
+  [/^Bentuk hibah yang dipilih/, 'Ganti pilihan bentuk hibah di atas daftar dokumen.'],
+  [/^Bentuk hibah/, 'Sebutkan bentuk hibahnya di BAST.'],
+  [/^Jumlah hibah/, 'Cantumkan jumlah dan nilai hibah di NPHD.'],
+  [/^Nilai nominal/, 'Cantumkan nilai nominalnya di BAST.'],
+  [/^Ketentuan dan/, 'Tambahkan ketentuan dan persyaratan di NPHD.'],
+  [/^(Identitas|Pihak pemberi)/, 'Lengkapi identitas pemberi dan penerima hibah.'],
+  [/^Nilai di ringkasan/, 'Samakan nilai di ringkasan hibah.'],
+  [/^NIP/, 'Pastikan NIP yang benar, lalu betulkan dokumen yang keliru.'],
+  [/^Kode satuan kerja/, 'Cantumkan kode satuan kerja 6 digit di ringkasan.'],
+  [/^Tanggal penandatanganan/, 'Samakan tanggal penandatanganan di ringkasan dengan NPHD.'],
+  [/^(Nama satker|Satker yang|Pemberi hibah di BAST|Penerima hibah di BAST)/, 'Samakan penyebutannya di semua dokumen.']
+];
+const daftar = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' dan ' + a[a.length - 1];
+function putusan(kelas, judul, teks) {
+  const p = $('putusan'), isi = `<h2>${esc(judul)}</h2><p>${esc(teks)}</p>`;
+  p.className = kelas; if (p.innerHTML !== isi) p.innerHTML = isi;
+}
+function tampil() {
+  const uang = $('bentuk').value === 'Uang', t = k => dok[k] && dok[k].teks || '';
+  $('s-bast').hidden = uang;
+  $('ulang').hidden = !Object.keys(dok).length;
+  const wajib = Object.keys(DOK).filter(k => !(uang && k === 'bast')), sibuk = wajib.filter(k => dok[k] && !dok[k].salah && dok[k].teks === undefined);
+  if (!wajib.some(t)) {
+    putusan('', sibuk.length ? 'Sedang membaca dokumen' : 'Unggah dokumen untuk mulai memeriksa', sibuk.length ? 'Hasil pemeriksaan muncul di sini setelah dokumen pertama selesai dibaca.' : 'Pilih atau seret berkas PDF ke kotak yang sesuai.');
+    $('hasil').innerHTML = sibuk.length ? '' : `<section><h2>Yang diperiksa</h2><ul>${[
+      'Muatan minimal NPHD: identitas para pihak, tanggal, jumlah, peruntukan, serta ketentuan dan persyaratan.',
+      'Muatan minimal BAST: tanggal, para pihak, tujuan, nilai, bentuk hibah, dan rincian harga per barang.',
+      'Nama hari cocok dengan tanggalnya, dan BAST tidak lebih cepat dari NPHD.',
+      'Nama satker, nilai hibah, dan NIP penandatangan sama di semua dokumen.'].map(x => `<li class="jeda">${x}</li>`).join('')}</ul></section>`;
+    return;
+  }
+  const r = Analisis.analisis({ nphd: t('nphd'), bast: uang ? '' : t('bast'), ringkasan: t('ringkasan'), pengantar: t('pengantar'), bentuk: $('bentuk').value, koreksi });
+  // dokumen yang belum ada dilaporkan di putusan, bukan sebagai temuan
+  r.grup = r.grup.map(g => ({ judul: g.judul, item: g.item.filter(x => x.label !== 'BAST') })).filter(g => g.item.length);
+  // pilihan bentuk hibah harus sama dengan isi NPHD, karena menentukan apakah BAST wajib
+  const tertulis = Analisis.bentukHibah(t('nphd'));
+  if (tertulis && tertulis !== $('bentuk').value) r.grup.unshift({ judul: 'Pilihan bentuk hibah', item: [{ kode: '', label: 'Bentuk hibah yang dipilih = NPHD', status: 'fail', pesan: `Anda memilih ${$('bentuk').value}, sedangkan NPHD menyebut ${tertulis}.`, bukti: '' }] });
+  const kurang = wajib.filter(k => !t(k) && !sibuk.includes(k) && !(k === 'bast' && r.gabung)).map(k => DOK[k][0]);
+  const semua = r.grup.flatMap(g => g.item.map(x => Object.assign({ grup: g.judul }, x))), salah = semua.filter(x => x.status === 'fail'), cek = semua.filter(x => x.status === 'warn');
+  const tunggu = sibuk.length ? ` ${daftar(sibuk.map(k => DOK[k][0]))} masih dibaca.` : '', belum = kurang.length ? ` ${daftar(kurang)} belum ada.` : '';
+  if (salah.length) putusan('fail', 'Belum siap diajukan', `${salah.length} hal tidak sesuai${cek.length ? ` dan ${cek.length} perlu dicek` : ''}.${belum}${tunggu}`);
+  else if (sibuk.length) putusan('', 'Pemeriksaan masih berjalan', (tunggu + belum).trim());
+  else if (kurang.length) putusan('warn', 'Dokumen belum lengkap', `${daftar(kurang)} belum ada.${cek.length ? ` ${cek.length} hal perlu dicek di dokumen yang sudah diunggah.` : ' Dokumen yang sudah diunggah tidak bermasalah.'}`);
+  else if (cek.length) putusan('warn', 'Hampir siap, cek lagi bagian ini', `${cek.length} hal perlu Anda cocokkan sendiri dengan dokumennya.`);
+  else putusan('ok', 'Dokumen sudah sesuai', 'Semua butir yang diperiksa sesuai. Keputusan akhir tetap pada verifikasi Kanwil.');
+
+  const buka = new Set([...document.querySelectorAll('#hasil details[open]')].map(d => d.dataset.k)), fokus = document.activeElement && document.activeElement.id;
+  let h = '';
+  if (salah.length + cek.length) h += `<section id="temuan"><h2>Yang perlu ditindaklanjuti</h2><ul>${salah.concat(cek).map(x => {
+    const s = x.status === 'fail' && SARAN.find(y => y[0].test(x.label)), asal = (x.grup.match(/NPHD|BAST|Ringkasan hibah|Surat pengantar/) || [])[0];
+    return `<li class="${x.status}"><b>${esc(x.label)}${asal && !x.label.includes(asal) ? ` <span>(${asal})</span>` : ''}</b><p>${esc(x.pesan)}</p>${s ? `<p class="saran">${s[1]}</p>` : ''}</li>`;
+  }).join('')}</ul><p class="catatan">Tulisan tangan, stempel, dan scan buram bisa salah terbaca. Cocokkan dulu dengan dokumen aslinya sebelum mengubahnya.</p></section>`;
+
+  const D = r.data, kol = [['nphd', 'NPHD', D.nphd], ['bast', 'BAST', D.bast]].filter(x => x[2]);
+  if (kol.length) {
+    const pihak = (d, k, no) => { const p = d.pihak[k]; return p ? `${esc(p.pihak)}${p.tertulis ? `<small>Tertulis ${esc(p.tertulis)}</small>` : ''}${p.nama && p.nama !== p.pihak ? `<small>Diwakili ${esc(p.nama)}</small>` : ''}${d.nip[no] ? `<small>NIP ${d.nip[no]}</small>` : ''}` : 'Tidak terbaca'; };
+    const baris = (nm, f) => `<tr><th scope="row">${nm}</th>${kol.map(x => `<td>${f(x[2], x[0], x[1])}</td>`).join('')}</tr>`;
+    h += `<section><h2>Data yang terbaca</h2><div class="gulir" tabindex="0" role="region" aria-label="Data yang terbaca"><table><thead><tr><th></th>${kol.map(x => `<th scope="col">${x[1]}</th>`).join('')}</tr></thead><tbody>`
+      + baris('Pihak pertama', d => pihak(d, 'pertama', 1)) + baris('Pihak kedua', d => pihak(d, 'kedua', 2))
+      + baris('Hari dan tanggal', (d, k, nm) => `<div class="tgl"><select id="hari-${k}" data-k="${k}" aria-label="Hari di ${nm}"><option value="">Hari</option>${[1, 2, 3, 4, 5, 6, 0].map(i => `<option${Analisis.HARI[i] === d.tgl.hari ? ' selected' : ''}>${Analisis.HARI[i]}</option>`).join('')}</select><input id="tgl-${k}" data-k="${k}" type="date" aria-label="Tanggal di ${nm}" value="${d.tgl.iso || ''}"></div>`)
+      + baris('Nilai hibah', d => d.total ? 'Rp' + d.total.toLocaleString('id-ID') : 'Tidak terbaca')
+      + `</tbody></table></div><p class="catatan">Hari dan tanggal bisa diganti kalau terbaca keliru. Isi persis seperti yang tertulis di dokumen.</p></section>`;
+  }
+  h += `<section><h2>Semua butir pemeriksaan</h2><div class="jeda">${r.grup.map(g => {
+    const n = s => g.item.filter(x => x.status === s).length, jml = [n('fail') && `${n('fail')} tidak sesuai`, n('warn') && `${n('warn')} perlu dicek`, n('ok') && `${n('ok')} sesuai`].filter(Boolean).join(', ');
+    return `<details data-k="${esc(g.judul)}"${buka.has(g.judul) ? ' open' : ''}><summary><span>${esc(g.judul)}</span><span class="jml">${jml}</span></summary>${g.item.map(x => `<div class="butir ${x.status}"><em>${STATUS[x.status]}</em><div>${x.kode ? x.kode + '. ' : ''}${esc(x.label)}<small>${esc(x.pesan)}</small>${x.bukti ? `<small>Teks terbaca: “${esc(x.bukti)}”</small>` : ''}</div></div>`).join('')}</details>`;
+  }).join('')}</div></section><section><h2>Teks hasil pembacaan</h2><p class="catatan">Buka untuk melihat apa yang terbaca dari setiap dokumen.</p><div class="jeda">${wajib.filter(t).map(k => `<details data-k="teks-${k}"${buka.has('teks-' + k) ? ' open' : ''}><summary><span>${DOK[k][0]}</span></summary><pre>${esc(t(k))}</pre></details>`).join('')}</div></section>`;
+  $('hasil').innerHTML = h;
+  if (fokus && $(fokus) && $('hasil').contains($(fokus))) $(fokus).focus();
+}
+$('hasil').addEventListener('change', e => {
+  const k = e.target.dataset.k; if (!k) return;
+  koreksi[k] = { hari: $('hari-' + k).value, iso: $('tgl-' + k).value };
+  tampil();
+});
+tampil();
+</script>
+</body>
+</html>
