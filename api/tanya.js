@@ -1,5 +1,6 @@
 // Vercel Serverless Function: tanya jawab tentang dokumen hibah yang sedang diperiksa, dengan Google Gemini.
-// Env: GEMINI_API_KEY (wajib), GEMINI_MODEL (opsional). Percakapan dan gambar tidak disimpan.
+// Bila Gemini penuh atau lambat, dijawab Groq dari teks hasil baca (Groq tidak diberi gambar).
+// Env: GEMINI_API_KEY, GROQ_API_KEY (cadangan), GEMINI_MODEL dan GROQ_MODEL (opsional). Percakapan dan gambar tidak disimpan.
 const PERAN = `Anda asisten di situs "Cek Dokumen Hibah" yang membantu satuan kerja menyiapkan permohonan nomor register hibah langsung ke Kanwil DJPb Provinsi Riau. Jawab dalam bahasa Indonesia yang ramah, singkat, dan langsung ke inti.
 
 Pengetahuan dasar:
@@ -25,7 +26,8 @@ module.exports = async (req, res) => {
   try { asal = new URL(req.headers.origin).host; } catch (e) {}
   if (!asal || asal !== req.headers.host) return res.status(403).json({ error: 'Permintaan ditolak' });
   const key = process.env.GEMINI_API_KEY;
-  if (!key) return res.status(501).json({ error: 'GEMINI_API_KEY belum diset di Vercel' });
+  const groq = process.env.GROQ_API_KEY;
+  if (!key && !groq) return res.status(501).json({ error: 'GEMINI_API_KEY belum diset di Vercel' });
   const b = req.body || {}, hal = Array.isArray(b.halaman) ? b.halaman : [], tanya = typeof b.tanya === 'string' ? b.tanya.trim() : '';
   if (!tanya || tanya.length > 1500) return res.status(400).json({ error: 'pertanyaan kosong atau terlalu panjang' });
   if (hal.length > 40 || !hal.every(h => h && NAMA[h.dok] && Number.isInteger(h.n) && typeof h.gambar === 'string' && /^[A-Za-z0-9+/=]+$/.test(h.gambar))) return res.status(400).json({ error: 'gambar dokumen tidak valid' });
@@ -43,13 +45,15 @@ module.exports = async (req, res) => {
     headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
     body: JSON.stringify({ systemInstruction: { parts: [{ text: PERAN }] }, contents, generationConfig: { maxOutputTokens: 6000, ...extra } }),
   });
-  const akhir = Date.now() + 50000;
+  // dengan cadangan Groq, Gemini hanya diberi waktu singkat
+  const akhir = Date.now() + (groq ? 18000 : 50000);
   let sebab = '';
-  for (const model of [...new Set([process.env.GEMINI_MODEL || 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'])]) {
+  const gemini = !key || b.cadangan === true ? [] : [...new Set([process.env.GEMINI_MODEL || 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'])];
+  for (const model of gemini) {
     const sisa = akhir - Date.now();
     if (sisa < 4000) break;
     try {
-      const signal = AbortSignal.timeout(Math.min(sisa, 25000));
+      const signal = AbortSignal.timeout(Math.min(sisa, groq ? 12000 : 25000));
       let r = await call(model, { thinkingConfig: { thinkingLevel: 'low' } }, signal);
       if (r.status === 400) r = await call(model, {}, signal);
       const j = await r.json().catch(() => ({}));
@@ -61,11 +65,55 @@ module.exports = async (req, res) => {
         sebab = 'jawaban';
       } else if (r.status === 429) sebab = 'kuota';
       else if (r.status >= 500) sebab = 'ramai';
-      else if (r.status !== 404) return res.status(502).json({ error: (j.error && j.error.message) || 'Gemini menolak permintaan' });
+      else if (r.status !== 404) {
+        if (!groq) return res.status(502).json({ error: (j.error && j.error.message) || 'Gemini menolak permintaan' });
+        sebab = 'jaringan';
+      }
       console.warn('Gemini', model, r.status, c_alasan(j));
     } catch (e) { sebab = e.name === 'TimeoutError' ? 'ramai' : 'jaringan'; console.warn('Gemini', model, e.message); }
+  }
+  if (groq) {
+    const teks = b.teks && typeof b.teks === 'object' ? Object.keys(NAMA).filter(k => typeof b.teks[k] === 'string' && b.teks[k].trim()) : [];
+    // dokumen ada tetapi teksnya belum dibaca: minta browser membacanya dulu
+    if (hal.length && !teks.length) return res.status(200).json({ perluTeks: true });
+    const hasil = await tanyaGroq(groq, b, teks, riwayat, tanya);
+    if (hasil.jawab) return res.status(200).json(hasil);
+    return res.status(hasil.kode).json({ error: hasil.galat });
   }
   const [kode, pesan] = { kuota: [429, 'kuota Gemini habis'], ramai: [503, 'server Gemini sedang ramai'], jawaban: [502, 'Gemini tidak memberi jawaban'] }[sebab] || [502, 'Gemini tidak bisa dihubungi'];
   return res.status(kode).json({ error: pesan });
 };
 const c_alasan = j => (j.candidates && j.candidates[0] && j.candidates[0].finishReason) || (j.error && j.error.message) || '';
+
+// jatah gratis Groq 8.000 token per menit per model, jadi bahannya dipangkas
+async function tanyaGroq(key, b, teks, riwayat, tanya) {
+  const potong = (t, n) => (t.length > n ? t.slice(0, n) + '\n[dipotong]' : t);
+  const bahan = [];
+  if (teks.length) bahan.push(...teks.map(k => `=== ${NAMA[k]} (teks hasil baca) ===\n${potong(b.teks[k], Math.floor(8000 / teks.length))}`));
+  if (typeof b.data === 'string' && b.data) bahan.push(`=== DATA TERBACA ===\n${potong(b.data, 2000)}`);
+  if (typeof b.laporan === 'string' && b.laporan) bahan.push(`=== HASIL PEMERIKSAAN ===\n${potong(b.laporan, 4000)}`);
+  const sistem = PERAN + '\n\nKali ini Anda TIDAK menerima gambar, hanya teks hasil pembacaan komputer yang bisa salah eja, terutama tulisan tangan, stempel, dan angka. Sebut nama dokumennya saja, tanpa nomor halaman. Bila teksnya rusak atau tidak ada, katakan tidak bisa dipastikan dan minta pengguna melihat dokumen aslinya.';
+  const messages = [{ role: 'system', content: sistem }]
+    .concat(riwayat.slice(-2).flatMap(x => [{ role: 'user', content: x.tanya.slice(0, 500) }, { role: 'assistant', content: x.jawab.slice(0, 1200) }]))
+    .concat({ role: 'user', content: `${bahan.join('\n\n') || '(Belum ada dokumen yang diunggah.)'}\n\n=== PERTANYAAN ===\n${tanya}` });
+  let kode = 502, galat = 'Gemini dan Groq tidak bisa dihubungi';
+  for (const model of [...new Set([process.env.GROQ_MODEL || 'openai/gpt-oss-120b', 'qwen/qwen3.8-27b'])]) {
+    try {
+      const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST', signal: AbortSignal.timeout(14000),
+        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model, temperature: 0.2, max_completion_tokens: 1500, reasoning_effort: /gpt-oss/.test(model) ? 'low' : 'none', messages }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        console.warn('Groq', model, r.status, j.error && j.error.message);
+        if (r.status === 429 || r.status === 413) { kode = 429; galat = 'Gemini sedang penuh dan jatah Groq per menit habis. Tunggu satu menit'; }
+        continue;
+      }
+      const c = j.choices && j.choices[0];
+      const jawab = ((c && c.message && c.message.content) || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+      if (jawab) return { jawab: c.finish_reason === 'length' ? jawab + '\n\n(Jawaban terpotong. Minta "lanjutkan" untuk sisanya.)' : jawab, lewat: 'Groq' };
+    } catch (e) { console.warn('Groq', model, e.message); }
+  }
+  return { kode, galat };
+}

@@ -470,7 +470,7 @@ function tampil() {
       + baris('Nilai hibah', d => d.total ? 'Rp' + d.total.toLocaleString('id-ID') : 'Tidak terbaca')
       + `</tbody></table></div><p class="catatan">Hari dan tanggal bisa diganti kalau terbaca keliru. Isi persis seperti yang tertulis di dokumen.</p></section>`;
   }
-  h += `${wajib.some(t) ? `<section><h2>Teks hasil pembacaan</h2><p class="catatan">Buka untuk melihat apa yang terbaca dari setiap dokumen.</p><div class="jeda">${wajib.filter(t).map(k => `<details data-k="teks-${k}"${buka.has('teks-' + k) ? ' open' : ''}><summary><span>${DOK[k][0]}</span></summary><pre>${esc(t(k))}</pre></details>`).join('')}</div></section>` : `<section><p class="catatan">Ditelaah dengan ${esc(H.model)} dalam ${H.detik} detik.</p></section>`}`;
+  h += `${!H && wajib.some(t) ? `<section><h2>Teks hasil pembacaan</h2><p class="catatan">Buka untuk melihat apa yang terbaca dari setiap dokumen.</p><div class="jeda">${wajib.filter(t).map(k => `<details data-k="teks-${k}"${buka.has('teks-' + k) ? ' open' : ''}><summary><span>${DOK[k][0]}</span></summary><pre>${esc(t(k))}</pre></details>`).join('')}</div></section>` : H ? `<section><p class="catatan">Ditelaah dengan ${esc(H.model)} dalam ${H.detik} detik.</p></section>` : ''}`;
   $('hasil').innerHTML = h;
   if (fokus && $(fokus) && $('hasil').contains($(fokus))) $(fokus).focus();
 }
@@ -495,10 +495,15 @@ function gambarChat() {
   const mati = !$('ai').checked, isi = $('isi-chat'), punya = konteks.ada.length, dekat = isi.scrollHeight - isi.scrollTop - isi.clientHeight < 80;
   const saran = punya ? ['Apa yang harus diperbaiki lebih dulu?', 'Buatkan contoh kalimat tujuan penyerahan untuk BAST ini', 'Rangkum isi hibah ini'] : ['Dokumen apa saja yang perlu disiapkan?', 'Apa saja yang wajib ada di BAST?', 'Apa beda NPHD dan BAST?'];
   isi.innerHTML = (obrolan.length ? '' : `<p>${punya ? 'Tanyakan apa saja tentang dokumen yang Anda unggah.' : 'Tanyakan apa saja tentang dokumen hibah. Setelah dokumen diunggah, AI bisa menjawab berdasarkan isinya.'}</p>${mati ? '' : `<div class="saran-tanya">${saran.map(x => `<button type="button" class="tombol" data-saran>${x}</button>`).join('')}</div>`}`)
-    + obrolan.map((x, i) => x.batas ? `<p class="batas">${x.batas}</p>` : `<div class="pesan u">${esc(x.tanya)}</div>` + (x.jawab ? `<div class="pesan a">${tebal(x.jawab)}</div>` : x.galat ? `<div class="pesan g">Belum bisa dijawab: ${esc(x.galat)}.<br><button type="button" class="tombol" data-ulang="${i}">Tanyakan lagi</button></div>` : '<div class="pesan a">Sedang membaca dan menjawab…</div>')).join('');
+    + obrolan.map((x, i) => x.batas ? `<p class="batas">${x.batas}</p>` : `<div class="pesan u">${esc(x.tanya)}</div>` + (x.jawab ? `<div class="pesan a">${tebal(x.jawab)}${x.lewat ? '<small style="display:block;margin-top:8px;opacity:.75">Dijawab Groq karena Gemini sedang penuh. Groq tidak melihat gambar, jadi cocokkan dengan dokumennya.</small>' : ''}</div>` : x.galat ? `<div class="pesan g">Belum bisa dijawab: ${esc(x.galat)}.<br><button type="button" class="tombol" data-ulang="${i}">Tanyakan lagi</button></div>` : `<div class="pesan a">${x.kabar || 'Sedang membaca dan menjawab…'}</div>`)).join('');
   if (dekat || menjawab) isi.scrollTop = isi.scrollHeight;
   $('tanya').disabled = mati; $('kirim').disabled = mati || menjawab;
-  $('ket-chat').textContent = mati ? 'Centang "Telaah dengan AI Google" untuk memakai chat.' : `${punya ? 'Pertanyaan dan gambar dokumen' : 'Pertanyaan'} dikirim ke Google Gemini. Jawaban AI bisa keliru, cocokkan dengan dokumennya.`;
+  $('ket-chat').textContent = mati ? 'Centang "Telaah dengan AI Google" untuk memakai chat.' : `${punya ? 'Pertanyaan dan gambar dokumen' : 'Pertanyaan'} dikirim ke Google Gemini, atau ke Groq bila Gemini penuh. Jawaban AI bisa keliru, cocokkan dengan dokumennya.`;
+}
+function tungguTeks(k) {
+  k.ada.forEach(([n, d]) => { if (dok[n] === d) bacaTeks(n); });
+  const akhir = Date.now() + 90000;
+  return new Promise(ok => { const cek = () => k.ada.every(([n, d]) => dok[n] !== d || !d.membaca) || Date.now() > akhir ? ok() : setTimeout(cek, 500); cek(); });
 }
 async function kirimTanya(tanya) {
   tanya = tanya.trim();
@@ -507,11 +512,24 @@ async function kirimTanya(tanya) {
   obrolan.push(x); menjawab = true; gambarChat();
   try {
     const halaman = k.ada.length ? await gambarDok(k.kunci, k.ada) : [];
-    const r = await fetch('/api/tanya', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ halaman, laporan: k.laporan, riwayat, tanya }), signal: AbortSignal.timeout(58000) });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok || !j.jawab) throw new Error(j.error || 'HTTP ' + r.status);
-    x.jawab = j.jawab;
-  } catch (e) { x.galat = e.name === 'TimeoutError' ? 'Gemini terlalu lama menjawab' : e.name === 'TypeError' ? 'koneksi terputus' : e.message; }
+    const kirim = async cadangan => {
+      const teks = Object.fromEntries(k.ada.filter(([, d]) => d.teks).map(([n, d]) => [n, d.teks]));
+      const data = telaah.kunci === k.kunci && telaah.hasil ? JSON.stringify(telaah.hasil.data) : '';
+      const r = await fetch('/api/tanya', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ halaman, teks, data, cadangan, laporan: k.laporan, riwayat, tanya }), signal: AbortSignal.timeout(58000) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !(j.jawab || j.perluTeks)) throw new Error(j.error || 'HTTP ' + r.status);
+      return j;
+    };
+    let j = await kirim(false);
+    // Gemini penuh: baca teks dokumen di browser, lalu tanyakan ke Groq
+    if (j.perluTeks) {
+      x.kabar = 'Gemini sedang penuh. Membaca teks dokumen untuk ditanyakan ke Groq…'; gambarChat();
+      await tungguTeks(k);
+      j = await kirim(true);
+      if (!j.jawab) throw new Error('teks dokumen tidak terbaca, dan Gemini sedang penuh');
+    }
+    x.jawab = j.jawab; x.lewat = j.lewat;
+  } catch (e) { x.galat = e.name === 'TimeoutError' ? 'AI terlalu lama menjawab' : e.name === 'TypeError' ? 'koneksi terputus' : e.message; }
   menjawab = false; gambarChat();
 }
 function bukaChat(ya) {
