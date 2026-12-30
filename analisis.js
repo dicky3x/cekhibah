@@ -366,18 +366,28 @@
     if (nphd && !bast) { const x = pisahBast(nphd); if (x[1]) { nphd = x[0]; bast = x[1]; gabung = true; } }
     if (inp.bentuk === 'Uang') { bast = ''; gabung = false; } // BAST hanya disyaratkan untuk hibah barang
     const uang = inp.bentuk === 'Uang', kor = inp.koreksi || {}, out = { grup: [], data: {}, gabung };
-    const siap = (teks, k) => {
-      if (!teks) return null;
-      const c = cariTanggal(teks), d = Object.assign({}, c.utama);
+    // baca = data yang sudah dibaca AI langsung dari gambar; bila ada, dipakai menggantikan pencarian di teks
+    const baca = inp.baca || {};
+    const pihakAI = p => {
+      if (!p || !(p.lembaga || p.nama)) return null;
+      return sebutKepala({ nama: p.nama || '', jabatan: p.jabatan || '', pihak: rapiNama(p.lembaga || p.nama), dasar: 'atas nama', blok: '' });
+    };
+    const siap = (teks, k, ai) => {
+      if (!teks && !ai) return null;
+      const c = ai ? cariTanggal('Pada hari ini ' + String(ai.tanggal_tertulis || '').replace(/^.*?hari\s+ini\s*,?\s*/i, '')) : cariTanggal(teks), d = Object.assign({}, c.utama);
       if (k && (k.iso !== undefined || k.hari !== undefined)) {
         if (k.iso !== undefined) d.iso = k.iso || null;
         if (k.hari !== undefined) d.hari = k.hari || null;
         d.masalah = []; d.kutipan = 'Memakai hari/tanggal hasil koreksi manual.'; d.sumber = 'manual'; c.lain = [];
       }
+      if (ai) {
+        const a = pihakAI(ai.pihak_pertama), b = pihakAI(ai.pihak_kedua), tukar = ai.pemberi_adalah === 'kedua', nip = p => p && p.nip ? bacaNip(String(p.nip)) : null;
+        return { t: '', tgl: d, lain: [], pihak: { pertama: a, kedua: b, pemberi: tukar ? b : a, penerima: tukar ? a : b }, nip: { 1: nip(ai.pihak_pertama), 2: nip(ai.pihak_kedua) }, total: +ai.nilai || null, nom: [] };
+      }
       const pihak = cariPihak(teks);
       return { t: flat(teks), tgl: d, lain: c.lain, pihak, nip: cariNip(teks, pihak), total: nilaiTotal(teks), nom: nominal(flat(teks)) };
     };
-    const N = siap(nphd, kor.nphd), B = siap(bast, kor.bast);
+    const N = siap(nphd, kor.nphd, baca.nphd), B = siap(bast, kor.bast, uang ? null : baca.bast);
     out.data = { nphd: N, bast: B };
 
     // ---- NPHD
@@ -459,8 +469,8 @@
       }
     }
     // ringkasan hibah harus memakai nilai BAST (hibah uang: nilai NPHD)
-    if (inp.ringkasan) {
-      const acuan = uang ? N : B, nmA = uang ? 'NPHD' : 'BAST', r = nilaiRupiah(inp.ringkasan), l = `Nilai di ringkasan hibah = ${nmA}`;
+    if (inp.ringkasan || baca.ringkasan) {
+      const acuan = uang ? N : B, nmA = uang ? 'NPHD' : 'BAST', r = baca.ringkasan ? +baca.ringkasan.nilai || null : nilaiRupiah(inp.ringkasan), l = `Nilai di ringkasan hibah = ${nmA}`;
       g3.push(!r ? item('', l, 'warn', 'Nilai hibah di ringkasan tidak terbaca.')
         : !acuan || !acuan.total ? item('', l, 'warn', `Ringkasan ${rp(r)}. Belum bisa dibandingkan karena nilai ${nmA} belum ada.`)
         : r === acuan.total ? item('', l, 'ok', rp(r) + '.')
@@ -476,24 +486,24 @@
       const st = bandingPihak(a, b);
       return item('', label, st, st === 'ok' ? `${b}.` : `Di ${nm}: ${a}. Di NPHD: ${b}.`);
     };
-    if (inp.ringkasan) {
-      const r = bacaRingkasan(inp.ringkasan), a = [];
+    if (inp.ringkasan || baca.ringkasan) {
+      const q = baca.ringkasan, r = q ? { satker: rapiNama(q.satker || ''), kode: (String(q.kode_satker || '').match(/\d{6}/) || [''])[0], nomor: rapiNomor(String(q.nomor || '').replace(/\s/g, '')) } : bacaRingkasan(inp.ringkasan), a = [];
       a.push(samaSatker('Nama satker = penerima di NPHD', r.satker, 'ringkasan'));
       a.push(r.kode ? item('', 'Kode satuan kerja 6 digit', 'ok', `${r.kode}.`) : item('', 'Kode satuan kerja 6 digit', 'fail', 'Kode satuan kerja tidak ditemukan di ringkasan.'));
       if (N) {
-        const no = nomorNphd(nphd), z = x => x.toUpperCase().replace(/[L1|]/g, 'I').replace(/[^A-Z0-9]/g, ''), l = 'Nomor hibah = nomor NPHD';
+        const no = baca.nphd ? rapiNomor(String(baca.nphd.nomor || '').replace(/\s/g, '')) : nomorNphd(nphd), z = x => x.toUpperCase().replace(/[L1|]/g, 'I').replace(/[^A-Z0-9]/g, ''), l = 'Nomor hibah = nomor NPHD';
         a.push(!r.nomor ? item('', l, 'warn', 'Nomor hibah di ringkasan tidak terbaca.')
           : !no ? item('', l, 'warn', `Di ringkasan: ${r.nomor}. Nomor di NPHD tidak terbaca, biasanya karena ditulis tangan. Cocokkan langsung.`)
           : z(no) === z(r.nomor) ? item('', l, 'ok', `${r.nomor}.`)
           : item('', l, 'warn', `Di ringkasan: ${r.nomor}. Di NPHD terbaca: ${no}. Nomor yang ditulis tangan sering salah baca, jadi cocokkan langsung.`));
-        const m = flat(inp.ringkasan).match(/Tanggal\s+Penandatanganan\s*[:;|]?\s*(\d{1,2}\s+[A-Za-z]+\s+\d{4})/i), d = m && bacaTanggal(m[1]).iso, l2 = 'Tanggal penandatanganan = tanggal NPHD';
+        const m = q ? [0, q.tanggal || ''] : flat(inp.ringkasan).match(/Tanggal\s+Penandatanganan\s*[:;|]?\s*(\d{1,2}\s+[A-Za-z]+\s+\d{4})/i), d = m && bacaTanggal(m[1]).iso, l2 = 'Tanggal penandatanganan = tanggal NPHD';
         a.push(!d || !N.tgl.iso ? item('', l2, 'warn', `Tanggal di ${!d ? 'ringkasan' : 'NPHD'} tidak terbaca.`)
           : d === N.tgl.iso ? item('', l2, 'ok', `${tglIndo(d)}.`) : item('', l2, 'fail', `Di ringkasan ${tglIndo(d)}, di NPHD ${tglIndo(N.tgl.iso)}.`));
       }
       out.grup.push({ judul: 'Ringkasan hibah', item: a });
     }
-    if (inp.pengantar) {
-      const p = bacaPengantar(inp.pengantar);
+    if (inp.pengantar || baca.pengantar) {
+      const w = baca.pengantar, p = w ? { nomor: w.nomor || '', tanggal: w.tanggal || '', satker: rapiNama(w.satker || '') } : bacaPengantar(inp.pengantar);
       out.data.pengantar = p;
       out.grup.push({ judul: 'Surat pengantar', item: [
         p.nomor ? item('', 'Nomor surat', 'ok', `${p.nomor}.`) : item('', 'Nomor surat', 'warn', 'Nomor surat tidak terbaca.'),

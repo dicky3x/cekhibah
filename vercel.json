@@ -1,4 +1,4 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "functions": { "api/baca.js": { "maxDuration": 60 } }
+  "functions": { "api/*.js": { "maxDuration": 60 } }
 }
